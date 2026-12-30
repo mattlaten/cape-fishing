@@ -147,6 +147,18 @@ def main() -> int:
             )
             print("  OK: #btn-menu opened #hud-menu")
 
+            # Verify graphics controls respond cleanly
+            assert page.locator("#gfx-presets .menu-preset-btn[data-gfx='high'].active").is_visible(), (
+                "Expected High graphics preset to be active by default"
+            )
+            page.click("#gfx-presets .menu-preset-btn[data-gfx='low']")
+            page.wait_for_selector("#gfx-presets .menu-preset-btn[data-gfx='low'].active", timeout=3000)
+            page.click("#btn-gfx-shadows")
+            page.click("#btn-gfx-bloom")
+            page.click("#gfx-presets .menu-preset-btn[data-gfx='high']")
+            page.wait_for_selector("#gfx-presets .menu-preset-btn[data-gfx='high'].active", timeout=3000)
+            print("  OK: graphics presets and Shadows/Bloom toggles updated cleanly")
+
             browser.close()
     finally:
         server.shutdown()

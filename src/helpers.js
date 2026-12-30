@@ -54,7 +54,7 @@
   }
 
   function createAdaptiveQualityController(options = {}) {
-    const minRatio = options.minRatio ?? 0.75;
+    const minRatio = options.minRatio ?? 1.0;
     const maxRatio = options.maxRatio ?? 2;
     const highFrameMs = options.highFrameMs ?? 28; // ~35 fps -> scale down
     const lowFrameMs = options.lowFrameMs ?? 15;   // ~66 fps -> scale up
