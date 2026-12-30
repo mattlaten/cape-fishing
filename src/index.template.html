@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Cape Fishing — Table Bay 3D</title>
+<!-- Version policy: Keep only the latest 2 versions on disk (current output + 1 previous snapshot); delete older versions. -->
+<link rel="stylesheet" href="assets/css/styles.css">
+</head>
+<body>
+
+<canvas id="game-canvas"></canvas>
+<canvas id="lens-drops" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:12;"></canvas>
+
+<!-- Start Screen Overlay -->
+<div class="start-screen" id="start-screen">
+  <div class="start-badge">Table Bay · Live Cape Town Weather</div>
+  <h1 class="start-title">Cape Fishing</h1>
+  <p class="start-sub">Walk the deck beneath Table Mountain, fish in real-time Cape Town weather and sunlight, catch realistic local species, and upgrade your tackle and boat.</p>
+  <button class="play-btn" id="btn-start">Launch Boat</button>
+</div>
+
+<!-- Minimal Corner HUD -->
+<div class="hud-top">
+  <div class="hud-left-stack">
+    <div class="pill money" id="hud-money">R 0</div>
+    <div class="order-chip" id="order-chip" style="display:none;"></div>
+  </div>
+  <div class="hud-group">
+    <button class="icon-btn" id="btn-mode" title="Toggle Driving / Fishing Mode (E)">🚤 Drive</button>
+    <button class="icon-btn menu-btn" id="btn-menu" aria-expanded="false" aria-controls="hud-menu" title="Open Game Menu (M)">
+      ☰ Menu <span class="menu-dot" id="menu-badge">0</span>
+    </button>
+  </div>
+</div>
+
+<!-- Backdrop & Collapsible Game Menu -->
+<div class="hud-menu-backdrop" id="hud-menu-backdrop"></div>
+<div class="hud-menu" id="hud-menu" role="menu" aria-label="Game menu">
+  <div class="menu-wx-row" id="hud-weather" title="Tap to cycle weather preview">
+    <div class="menu-wx-main">
+      <span id="wx-icon">⛅</span>
+      <span id="wx-temp">21°C</span>
+    </div>
+    <div class="menu-wx-sub">
+      <span id="wx-wind">15 km/h</span>
+      <span id="wx-time">--:--</span>
+    </div>
+  </div>
+  <div class="menu-section-label">Harbour &amp; Tackle</div>
+  <div class="menu-list">
+    <button class="menu-item" id="btn-market" role="menuitem">
+      <span class="menu-item-left"><span class="menu-item-ico">🐟</span><span>Market</span></span>
+      <span class="badge" id="hud-livewell">0</span>
+    </button>
+    <button class="menu-item" id="btn-shop" role="menuitem">
+      <span class="menu-item-left"><span class="menu-item-ico">🧰</span><span>Gear &amp; Boat</span></span>
+      <span class="menu-item-val">Upgrade ▸</span>
+    </button>
+    <button class="menu-item" id="btn-zone" role="menuitem" title="Switch Fishing Spot">
+      <span class="menu-item-left"><span class="menu-item-ico">📍</span><span>Fishing Spot</span></span>
+      <span class="menu-item-val" id="hud-zone">Table Bay Inshore</span>
+    </button>
+    <button class="menu-item" id="btn-rig" role="menuitem" title="Change Hook, Bait or Lure">
+      <span class="menu-item-left"><span class="menu-item-ico">🎣</span><span>Rig &amp; Bait</span></span>
+      <span class="menu-item-val" id="hud-rig">#4 · Pilchard</span>
+    </button>
+    <button class="menu-item" id="btn-library" role="menuitem" title="Cape Town Fish Library">
+      <span class="menu-item-left"><span class="menu-item-ico">📖</span><span>Fish Library</span></span>
+      <span class="menu-item-val">Species ▸</span>
+    </button>
+  </div>
+  <div class="menu-section-label">Controls</div>
+  <div class="menu-quick-row">
+    <button class="menu-toggle-btn active" id="btn-sound" title="Toggle Sound">🔊 Sound On</button>
+    <button class="menu-toggle-btn" id="btn-lens" title="Toggle Wide-Angle Lens">📷 Lens 1×</button>
+  </div>
+</div>
+
+<!-- Compact Deck-Walk Joystick -->
+<div class="walk-hint" id="walk-hint">WASD / Walk</div>
+<div class="walk-pad" id="walk-pad" aria-label="Walk on boat">
+  <div class="walk-knob" id="walk-knob"></div>
+</div>
+
+<!-- Cinematic Bite Banner -->
+<div class="bite-overlay" id="bite-overlay">
+  <div class="bite-title" id="bite-title">FISH ON!</div>
+  <div class="bite-sub" id="bite-sub">Strike in the swell!</div>
+</div>
+
+<!-- Bottom Interactive Gauges -->
+<div class="hud-bottom">
+  <div class="cast-meter" id="cast-meter">
+    <div class="cast-bar-track"><div class="cast-bar-fill" id="cast-bar-fill"></div></div>
+    <div class="cast-label"><span>CAST POWER</span><span id="cast-dist-label">10 m</span></div>
+  </div>
+  <div class="fight-panel" id="fight-panel">
+    <div class="fight-row">
+      <span>LINE TENSION</span>
+      <span id="fight-tension-pct">0%</span>
+    </div>
+    <div class="fight-track">
+      <div class="fight-fill" id="fight-fill"></div>
+      <div class="fight-danger"></div>
+    </div>
+    <div class="fight-meta">
+      <span id="fight-dist">Distance: 24.0 m</span>
+      <span class="fight-fish-state" id="fight-state">Running!</span>
+    </div>
+  </div>
+  <div class="speed-pill" id="speed-pill">0.0 kn</div>
+  <div class="radar-wrap" id="fish-radar" aria-label="Fish finder sonar radar">
+    <div class="radar-head">
+      <span>SONAR · 75m</span>
+      <span id="radar-hdg">000°</span>
+    </div>
+    <canvas id="radar-canvas" width="160" height="160"></canvas>
+    <div class="radar-foot">
+      <span id="radar-dots">0 dots</span>
+      <span class="radar-status" id="radar-status">NO TARGETS</span>
+    </div>
+  </div>
+  <div class="prompt-pill" id="prompt-pill">Hold to Cast · WASD / Joystick to Walk</div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<!-- Shop Modal -->
+<div class="modal-backdrop" id="shop-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h2>Harbour Tackle & Boat Yard</h2>
+      <button class="close-btn" data-close="shop-modal">✕</button>
+    </div>
+    <div class="modal-tabs" id="shop-tabs">
+      <button class="tab-btn active" data-tab="rods">Rods</button>
+      <button class="tab-btn" data-tab="reels">Reels</button>
+      <button class="tab-btn" data-tab="lines">Line</button>
+      <button class="tab-btn" data-tab="hooks">Hooks</button>
+      <button class="tab-btn" data-tab="baits">Bait & Lures</button>
+      <button class="tab-btn" data-tab="boats">Boats</button>
+    </div>
+    <div class="modal-body" id="shop-body"></div>
+    <div class="modal-footer">
+      <span id="save-status">Auto-saved locally</span>
+      <button class="reset-btn" id="btn-reset-open">Reset Progress</button>
+    </div>
+  </div>
+</div>
+
+<!-- Market & Catch Log Modal -->
+<div class="modal-backdrop" id="market-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h2>Kalk Bay Fish Market</h2>
+      <button class="close-btn" data-close="market-modal">✕</button>
+    </div>
+    <div class="modal-tabs" id="market-tabs">
+      <button class="tab-btn active" data-mtab="livewell">Livewell</button>
+      <button class="tab-btn" data-mtab="log">Species Log</button>
+      <button class="tab-btn" data-mtab="zones">Fishing Spots</button>
+    </div>
+    <div class="modal-body" id="market-body"></div>
+  </div>
+  <div class="market-hint">Kalk Bay Harbour · Drag to look around</div>
+</div>
+
+<!-- Reset Confirmation Modal (in-page, sandbox-safe) -->
+<div class="modal-backdrop" id="reset-modal">
+  <div class="catch-card" style="width:min(360px,100%);">
+    <h2 style="font-size:20px;font-weight:800;margin-bottom:8px;">Reset All Progress?</h2>
+    <p style="font-size:13px;color:#b7d7ec;line-height:1.45;margin-bottom:18px;">This clears your saved money, livewell, species catch log, upgraded gear, boats, and boat position back to a fresh start (R 150).</p>
+    <div class="catch-actions">
+      <button class="btn-keep" id="btn-reset-cancel">Cancel</button>
+      <button class="reset-btn danger-solid" id="btn-reset-confirm">Reset Progress</button>
+    </div>
+  </div>
+</div>
+
+<!-- Fish Library Modal -->
+<div class="modal-backdrop" id="library-modal">
+  <div class="modal library-modal">
+    <div class="modal-header">
+      <h2>Cape Town Fish Library</h2>
+      <button class="close-btn" data-close="library-modal">✕</button>
+    </div>
+    <div class="lib-layout">
+      <div class="lib-sidebar" id="lib-list"></div>
+      <div class="lib-detail" id="lib-detail">
+        <div class="lib-stage-wrap" id="lib-stage">
+          <canvas id="lib-canvas"></canvas>
+          <div class="lib-stage-badge" id="lib-stage-rarity">COMMON</div>
+          <div class="lib-stage-rec" id="lib-stage-rec">Uncaught</div>
+          <div class="lib-stage-hint">Drag to spin · Scroll to zoom</div>
+        </div>
+        <div class="lib-header-row">
+          <div>
+            <span class="lib-title" id="lib-name">—</span>
+            <span class="lib-sci" id="lib-sci">—</span>
+          </div>
+          <span class="lib-style-pill" id="lib-style">—</span>
+        </div>
+        <div class="lib-zones" id="lib-zones"></div>
+        <div class="lib-bars" id="lib-bars"></div>
+        <div class="lib-facts-grid" id="lib-facts"></div>
+        <div class="lib-behavior" id="lib-behavior"></div>
+        <div class="lib-reg" id="lib-reg"></div>
+        <div class="lib-source" id="lib-source"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Catch Showcase Modal -->
+<div class="modal-backdrop" id="catch-modal">
+  <div class="catch-card">
+    <div class="catch-rarity rarity-common" id="catch-rarity">Common</div>
+    <h2 id="catch-name" style="font-size:22px;font-weight:900;">Cape Snoek</h2>
+    <p id="catch-desc" style="font-size:12px;color:#9fc6de;margin-top:3px;"></p>
+    <div class="catch-preview" id="catch-preview"></div>
+    <div class="catch-stats">
+      <div class="catch-stat"><span>WEIGHT</span><strong id="catch-weight">0.0 kg</strong></div>
+      <div class="catch-stat"><span>VALUE</span><strong id="catch-value" style="color:#7ef29a;">R 0</strong></div>
+      <div class="catch-stat"><span>RECORD</span><strong id="catch-record">NEW!</strong></div>
+    </div>
+    <div class="catch-actions">
+      <button class="btn-keep" id="btn-keep-fish">Keep in Box</button>
+      <button class="btn-sell" id="btn-sell-fish">Sell Now</button>
+    </div>
+  </div>
+</div>
+
+<script>window.addEventListener('error',function(e){if(!e.message)return;var d=document.createElement('div');d.style.cssText='position:fixed;left:8px;right:8px;bottom:8px;z-index:9999;background:#7f1d1d;color:#fff;padding:10px;font:12px sans-serif';d.textContent='Game error: '+e.message;document.body.appendChild(d)});</script>
+<script src="assets/vendor/three.min.js"></script>
+<script src="assets/js/helpers.js"></script>
+<script src="assets/js/game.js"></script>
+</body>
+</html>

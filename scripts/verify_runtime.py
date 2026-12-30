@@ -86,13 +86,19 @@ def main() -> int:
                 "console",
                 lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
             )
+            page.on(
+                "response",
+                lambda resp: console_errors.append(f"HTTP {resp.status}: {resp.url}")
+                if resp.url.startswith(url) and resp.status >= 400
+                else None,
+            )
 
             page.goto(url, wait_until="domcontentloaded", timeout=30000)
 
-            # Wait for gzip decompression + document.write replacement
+            # Wait for game scripts and textures to initialize
             page.wait_for_selector("#game-canvas", state="attached", timeout=20000)
             page.wait_for_selector("#btn-start", state="visible", timeout=20000)
-            print("  OK: loader decompressed and rendered start screen")
+            print("  OK: game loaded and rendered start screen")
 
             has_three = page.evaluate("() => Boolean(window.THREE && window.THREE.WebGLRenderer)")
             assert has_three, "window.THREE.WebGLRenderer is not available"
@@ -127,11 +133,19 @@ def main() -> int:
             page.wait_for_timeout(1000)
             print("  OK: clicking #btn-start launched the game loop")
 
-            # Check HUD menu opens cleanly
-            if page.locator("#btn-menu").is_visible():
-                page.click("#btn-menu")
-                page.wait_for_timeout(300)
-                print("  OK: #btn-menu toggled cleanly")
+            # Verify HUD menu actually opens when toggled
+            assert page.locator("#btn-menu").is_visible(), "#btn-menu is not visible after starting"
+            page.click("#btn-menu")
+            page.wait_for_function(
+                """() => {
+                    const menu = document.getElementById('hud-menu');
+                    if (!menu) return false;
+                    const cs = getComputedStyle(menu);
+                    return menu.classList.contains('open') || (cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity) > 0);
+                }""",
+                timeout=5000,
+            )
+            print("  OK: #btn-menu opened #hud-menu")
 
             browser.close()
     finally:

@@ -3,9 +3,11 @@
   "private": true,
   "description": "A browser-based 3D fishing game set in Table Bay",
   "scripts": {
+    "build": "node scripts/build.mjs",
     "build:verify": "node scripts/verify_build.mjs",
+    "test:unit": "node --test scripts/verify_unit.mjs",
     "test:runtime": "python3 scripts/verify_runtime.py",
-    "test": "npm run build:verify && npm run test:runtime",
+    "test": "npm run build && npm run build:verify && npm run test:unit && npm run test:runtime",
     "verify": "npm test"
   }
 }
