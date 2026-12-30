@@ -161,6 +161,9 @@
     castTwitchBoost: 0,
     zone: 'inshore',
     soundOn: true,
+    graphicsPreset: 'high',
+    graphicsShadows: true,
+    graphicsBloom: true,
     started: false,
     phase: 'idle',
     pointerDown: false,
@@ -230,7 +233,10 @@
       zone: state.zone,
       boatX: Math.round(state.boatX * 10) / 10,
       boatZ: Math.round(state.boatZ * 10) / 10,
-      boatHeading: Math.round(state.boatHeading * 100) / 100
+      boatHeading: Math.round(state.boatHeading * 100) / 100,
+      graphicsPreset: state.graphicsPreset,
+      graphicsShadows: state.graphicsShadows,
+      graphicsBloom: state.graphicsBloom
     };
     const ok = H ? H.saveSaveState(localStorage, 'cape_fishing_v2', payload) : false;
     if (!ok) {
@@ -258,6 +264,9 @@
       if (typeof d.boatX === 'number') state.boatX = THREE.MathUtils.clamp(d.boatX, -1600, 1200);
       if (typeof d.boatZ === 'number') state.boatZ = THREE.MathUtils.clamp(d.boatZ, -500, 1900);
       if (typeof d.boatHeading === 'number') state.boatHeading = d.boatHeading;
+      if (['auto', 'low', 'medium', 'high', 'ultra'].includes(d.graphicsPreset)) state.graphicsPreset = d.graphicsPreset;
+      if (typeof d.graphicsShadows === 'boolean') state.graphicsShadows = d.graphicsShadows;
+      if (typeof d.graphicsBloom === 'boolean') state.graphicsBloom = d.graphicsBloom;
     } catch (e) {}
   }
   loadState();
@@ -386,14 +395,14 @@
   const basePixelRatio = Math.min(window.devicePixelRatio || 1, 2);
   const qualityController = globalThis.CapeFishingHelpers
     ? globalThis.CapeFishingHelpers.createAdaptiveQualityController({
-        minRatio: 0.75,
+        minRatio: 1.0,
         maxRatio: basePixelRatio,
         initialRatio: basePixelRatio,
       })
     : null;
   renderer.setPixelRatio(basePixelRatio);
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = state.graphicsShadows;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.toneMappingExposure = 1.15;
@@ -5234,19 +5243,100 @@
   const postQuad = new THREE.Mesh(postQuadGeo, brightPassMat);
   postScene.add(postQuad);
 
+  const GRAPHICS_PRESETS = {
+    auto:   { label: 'Auto',  ratio: () => (qualityController ? qualityController.getRatio() : Math.min(window.devicePixelRatio || 1, 2)), shadows: true,  bloom: true },
+    low:    { label: 'Low',   ratio: () => 1.0,                                               shadows: false, bloom: false },
+    medium: { label: 'Med',   ratio: () => Math.min(window.devicePixelRatio || 1, 1.25),      shadows: true,  bloom: false },
+    high:   { label: 'High',  ratio: () => Math.min(window.devicePixelRatio || 1, 2),         shadows: true,  bloom: true },
+    ultra:  { label: 'Ultra', ratio: () => Math.min(window.devicePixelRatio || 1, 3),         shadows: true,  bloom: true },
+  };
+  let activePixelRatio = basePixelRatio;
+
+  function applyRenderResolution(ratio) {
+    const w = window.innerWidth, h = window.innerHeight;
+    activePixelRatio = Math.max(0.75, Math.min(3, ratio));
+    renderer.setPixelRatio(activePixelRatio);
+    renderer.setSize(w, h);
+    rtW = Math.max(2, Math.floor(w * activePixelRatio));
+    rtH = Math.max(2, Math.floor(h * activePixelRatio));
+    sceneRT.setSize(rtW, rtH);
+    bloomRT_A.setSize(Math.max(2, Math.floor(rtW * 0.5)), Math.max(2, Math.floor(rtH * 0.5)));
+    bloomRT_B.setSize(Math.max(2, Math.floor(rtW * 0.5)), Math.max(2, Math.floor(rtH * 0.5)));
+    if (typeof compositeMat !== 'undefined' && compositeMat.uniforms && compositeMat.uniforms.uTexel) {
+      compositeMat.uniforms.uTexel.value.set(1 / rtW, 1 / rtH);
+    }
+    const labelEl = document.getElementById('gfx-res-label');
+    if (labelEl) {
+      const p = GRAPHICS_PRESETS[state.graphicsPreset] || GRAPHICS_PRESETS.high;
+      labelEl.textContent = `${p.label} · ${activePixelRatio.toFixed(activePixelRatio % 1 === 0 ? 0 : 2).replace(/\.?0+$/, '')}×`;
+    }
+  }
+
+  function syncGraphicsUI() {
+    document.querySelectorAll('#gfx-presets .menu-preset-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.gfx === state.graphicsPreset);
+    });
+    const shBtn = document.getElementById('btn-gfx-shadows');
+    if (shBtn) {
+      shBtn.classList.toggle('active', state.graphicsShadows);
+      shBtn.textContent = state.graphicsShadows ? '🌤️ Shadows On' : '🌤️ Shadows Off';
+    }
+    const blBtn = document.getElementById('btn-gfx-bloom');
+    if (blBtn) {
+      blBtn.classList.toggle('active', state.graphicsBloom);
+      blBtn.textContent = state.graphicsBloom ? '✨ Bloom On' : '✨ Bloom Off';
+    }
+  }
+
+  function applyGraphicsSettings(presetOverride) {
+    if (presetOverride && GRAPHICS_PRESETS[presetOverride]) {
+      const preset = GRAPHICS_PRESETS[presetOverride];
+      state.graphicsPreset = presetOverride;
+      state.graphicsShadows = preset.shadows;
+      state.graphicsBloom = preset.bloom;
+    }
+    const active = GRAPHICS_PRESETS[state.graphicsPreset] || GRAPHICS_PRESETS.high;
+    renderer.shadowMap.enabled = state.graphicsShadows;
+    renderer.shadowMap.needsUpdate = true;
+    applyRenderResolution(active.ratio());
+    syncGraphicsUI();
+  }
+
+  document.querySelectorAll('#gfx-presets .menu-preset-btn').forEach((btn) => {
+    btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+    btn.addEventListener('click', () => {
+      applyGraphicsSettings(btn.dataset.gfx);
+      saveState();
+    });
+  });
+  const btnGfxShadows = document.getElementById('btn-gfx-shadows');
+  if (btnGfxShadows) {
+    btnGfxShadows.addEventListener('pointerdown', (e) => e.stopPropagation());
+    btnGfxShadows.addEventListener('click', () => {
+      state.graphicsShadows = !state.graphicsShadows;
+      applyGraphicsSettings();
+      saveState();
+    });
+  }
+  const btnGfxBloom = document.getElementById('btn-gfx-bloom');
+  if (btnGfxBloom) {
+    btnGfxBloom.addEventListener('pointerdown', (e) => e.stopPropagation());
+    btnGfxBloom.addEventListener('click', () => {
+      state.graphicsBloom = !state.graphicsBloom;
+      applyGraphicsSettings();
+      saveState();
+    });
+  }
+  applyGraphicsSettings();
+
   window.addEventListener('resize', () => {
     const w = window.innerWidth, h = window.innerHeight;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     marketCamera.aspect = w / h;
     marketCamera.updateProjectionMatrix();
-    renderer.setSize(w, h);
-    const pr = Math.min(window.devicePixelRatio || 1, 2);
-    rtW = Math.max(2, Math.floor(w * pr));
-    rtH = Math.max(2, Math.floor(h * pr));
-    sceneRT.setSize(rtW, rtH);
-    bloomRT_A.setSize(Math.max(2, Math.floor(rtW * 0.5)), Math.max(2, Math.floor(rtH * 0.5)));
-    bloomRT_B.setSize(Math.max(2, Math.floor(rtW * 0.5)), Math.max(2, Math.floor(rtH * 0.5)));
+    const active = GRAPHICS_PRESETS[state.graphicsPreset] || GRAPHICS_PRESETS.high;
+    applyRenderResolution(active.ratio());
   });
 
   // =========================================================================
@@ -6329,11 +6419,11 @@
     const dt = Math.min(0.05, rawDtMs / 1000);
     lastTime = now; elapsedTime += dt; envTick += dt;
 
-    if (qualityController && state.started) {
+    if (qualityController && state.started && state.graphicsPreset === 'auto') {
       const prevRatio = qualityController.getRatio();
       const nextRatio = qualityController.recordFrame(rawDtMs);
       if (nextRatio !== prevRatio) {
-        renderer.setPixelRatio(nextRatio);
+        applyRenderResolution(nextRatio);
       }
     }
 
@@ -7278,33 +7368,38 @@
     renderer.setRenderTarget(sceneRT);
     renderer.render(activeScene, activeCamera);
 
-    postQuad.material = brightPassMat;
-    brightPassMat.uniforms.tDiffuse.value = sceneRT.texture;
-    renderer.setRenderTarget(bloomRT_A);
-    renderer.render(postScene, postCam);
+    if (state.graphicsBloom) {
+      postQuad.material = brightPassMat;
+      brightPassMat.uniforms.tDiffuse.value = sceneRT.texture;
+      renderer.setRenderTarget(bloomRT_A);
+      renderer.render(postScene, postCam);
 
-    const bw = 1.0 / bloomRT_A.width, bh = 1.0 / bloomRT_A.height;
-    postQuad.material = blurMat;
-    // Wide separable Gaussian blur (2 ping-pong iterations for silky ocean glint halo)
-    blurMat.uniforms.tDiffuse.value = bloomRT_A.texture;
-    blurMat.uniforms.uDir.value.set(bw * 1.4, 0);
-    renderer.setRenderTarget(bloomRT_B);
-    renderer.render(postScene, postCam);
+      const bw = 1.0 / bloomRT_A.width, bh = 1.0 / bloomRT_A.height;
+      postQuad.material = blurMat;
+      // Wide separable Gaussian blur (2 ping-pong iterations for silky ocean glint halo)
+      blurMat.uniforms.tDiffuse.value = bloomRT_A.texture;
+      blurMat.uniforms.uDir.value.set(bw * 1.4, 0);
+      renderer.setRenderTarget(bloomRT_B);
+      renderer.render(postScene, postCam);
 
-    blurMat.uniforms.tDiffuse.value = bloomRT_B.texture;
-    blurMat.uniforms.uDir.value.set(0, bh * 1.4);
-    renderer.setRenderTarget(bloomRT_A);
-    renderer.render(postScene, postCam);
+      blurMat.uniforms.tDiffuse.value = bloomRT_B.texture;
+      blurMat.uniforms.uDir.value.set(0, bh * 1.4);
+      renderer.setRenderTarget(bloomRT_A);
+      renderer.render(postScene, postCam);
 
-    blurMat.uniforms.tDiffuse.value = bloomRT_A.texture;
-    blurMat.uniforms.uDir.value.set(bw * 2.6, 0);
-    renderer.setRenderTarget(bloomRT_B);
-    renderer.render(postScene, postCam);
+      blurMat.uniforms.tDiffuse.value = bloomRT_A.texture;
+      blurMat.uniforms.uDir.value.set(bw * 2.6, 0);
+      renderer.setRenderTarget(bloomRT_B);
+      renderer.render(postScene, postCam);
 
-    blurMat.uniforms.tDiffuse.value = bloomRT_B.texture;
-    blurMat.uniforms.uDir.value.set(0, bh * 2.6);
-    renderer.setRenderTarget(bloomRT_A);
-    renderer.render(postScene, postCam);
+      blurMat.uniforms.tDiffuse.value = bloomRT_B.texture;
+      blurMat.uniforms.uDir.value.set(0, bh * 2.6);
+      renderer.setRenderTarget(bloomRT_A);
+      renderer.render(postScene, postCam);
+      compositeMat.uniforms.uBloomStrength.value = 0.30;
+    } else {
+      compositeMat.uniforms.uBloomStrength.value = 0.0;
+    }
 
     postQuad.material = compositeMat;
     compositeMat.uniforms.tScene.value = sceneRT.texture;
